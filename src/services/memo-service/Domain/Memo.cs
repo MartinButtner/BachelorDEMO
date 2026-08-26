@@ -1,0 +1,8 @@
+namespace MemoService.Domain;
+public enum MemoStatus { Received, AudioProcessing, AudioProcessed, Transcribing, Transcribed, Structuring, ReadyForReview, Approved, Failed }
+public sealed class Memo {
+ public Guid Id { get; private set; } = Guid.NewGuid(); public string PatientId { get; private set; } = ""; public string TreatmentType { get; private set; } = ""; public string SourceType { get; private set; } = ""; public MemoStatus Status { get; private set; } = MemoStatus.Received; public string? OriginalAudioPath { get; private set; } public string? ProcessedAudioPath { get; private set; } public Guid? TranscriptionId { get; private set; } public Guid? JournalDraftId { get; private set; } public DateTimeOffset CreatedAt { get; private set; } = DateTimeOffset.UtcNow; public DateTimeOffset UpdatedAt { get; private set; } = DateTimeOffset.UtcNow; public string? ErrorMessage { get; private set; }
+ private Memo() { }
+ public Memo(string patientId,string treatmentType,string sourceType,string originalAudioPath) { PatientId=patientId; TreatmentType=treatmentType; SourceType=sourceType; OriginalAudioPath=originalAudioPath; }
+ public void MoveTo(MemoStatus status) { Status=status; UpdatedAt=DateTimeOffset.UtcNow; } public void SetOriginalAudio(string path){OriginalAudioPath=path;} public void SetProcessedAudio(string path){ProcessedAudioPath=path;MoveTo(MemoStatus.AudioProcessed);} public void SetTranscription(Guid id){TranscriptionId=id;MoveTo(MemoStatus.Transcribed);} public void SetDraft(Guid id){JournalDraftId=id;MoveTo(MemoStatus.ReadyForReview);} public void Fail(string error){ErrorMessage=error;MoveTo(MemoStatus.Failed);}
+}

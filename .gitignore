@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+node_modules/
+dist/
+.env
+*.wav
+.venv/
+.pytest_cache/
+__pycache__/
+.dotnet/
+.nuget/
+.tmp/
+.npm-cache/

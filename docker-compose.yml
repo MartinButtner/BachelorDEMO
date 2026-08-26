@@ -1,0 +1,41 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dental
+      POSTGRES_USER: prototype
+      POSTGRES_PASSWORD: prototype
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U prototype -d dental"], interval: 5s, timeout: 5s, retries: 10 }
+  audio-processing-service:
+    build: ./src/services/audio-processing-service
+    ports: ["8000:8000"]
+    healthcheck: { test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"], interval: 5s, timeout: 5s, retries: 10 }
+  transcription-service:
+    build: ./src/services/transcription-service
+    ports: ["8081:8080"]
+  journal-service:
+    build: ./src/services/journal-service
+    ports: ["8082:8080"]
+    environment: { ConnectionStrings__Journal: "Host=postgres;Database=dental;Username=prototype;Password=prototype" }
+    depends_on: { postgres: { condition: service_healthy } }
+  memo-service:
+    build: ./src/services/memo-service
+    ports: ["8080:8080"]
+    environment:
+      AUDIO_URL: http://audio-processing-service:8000/internal/audio/process
+      TRANSCRIPTION_URL: http://transcription-service:8080/internal/transcriptions
+      JOURNAL_URL: http://journal-service:8080/internal/journal-drafts
+    volumes: [audio-data:/audio]
+    depends_on:
+      postgres: { condition: service_healthy }
+      audio-processing-service: { condition: service_healthy }
+      transcription-service: { condition: service_started }
+      journal-service: { condition: service_started }
+  frontend:
+    build: ./src/frontend
+    ports: ["3000:80"]
+    depends_on: [memo-service, journal-service]
+volumes:
+  postgres-data:
+  audio-data:
