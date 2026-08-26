@@ -11,3 +11,4 @@ __pycache__/
 .nuget/
 .tmp/
 .npm-cache/
+*.tsbuildinfo
