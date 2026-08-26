@@ -1,9 +1,11 @@
+using System.Text.Json.Serialization;
 using MemoService.Application;
 using MemoService.Domain;
 using MemoService.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.ConfigureHttpJsonOptions(options => options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.AddDbContext<MemoDb>(options => options.UseNpgsql(builder.Configuration.GetConnectionString("Memo") ?? "Host=postgres;Database=dental;Username=prototype;Password=prototype"));
 builder.Services.AddScoped<IAudioStorage, LocalFileAudioStorage>();
 builder.Services.AddScoped<MemoWorkflow>();
@@ -13,7 +15,28 @@ builder.Services.AddSwaggerGen();
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 var app = builder.Build();
 app.UseCors(); app.UseSwagger(); app.UseSwaggerUI();
-using (var scope = app.Services.CreateScope()) await scope.ServiceProvider.GetRequiredService<MemoDb>().Database.EnsureCreatedAsync();
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<MemoDb>();
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE SCHEMA IF NOT EXISTS memo;
+        CREATE TABLE IF NOT EXISTS memo."Memos" (
+            "Id" uuid NOT NULL PRIMARY KEY,
+            "PatientId" text NOT NULL,
+            "TreatmentType" text NOT NULL,
+            "SourceType" text NOT NULL,
+            "Status" text NOT NULL,
+            "OriginalAudioPath" text NULL,
+            "ProcessedAudioPath" text NULL,
+            "TranscriptionId" uuid NULL,
+            "JournalDraftId" uuid NULL,
+            "CreatedAt" timestamp with time zone NOT NULL,
+            "UpdatedAt" timestamp with time zone NOT NULL,
+            "ErrorMessage" text NULL
+        );
+        CREATE INDEX IF NOT EXISTS "IX_Memos_CreatedAt" ON memo."Memos" ("CreatedAt");
+        """);
+}
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" }));
 app.MapPost("/api/memos", async (HttpRequest request, MemoDb db, IAudioStorage storage, IServiceScopeFactory scopeFactory, CancellationToken ct) =>
 {
