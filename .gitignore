@@ -12,3 +12,9 @@ __pycache__/
 .tmp/
 .npm-cache/
 *.tsbuildinfo
+
+.DS_Store
+.env.local
+src/frontend/.env.local
+src/services/transcription-service/models/*.bin
+src/services/transcription-service/models/*.part

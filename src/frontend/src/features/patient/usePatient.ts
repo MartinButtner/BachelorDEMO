@@ -1,0 +1,1 @@
+import{useQuery}from'@tanstack/react-query';import{api}from'../../services/api';export const usePatients=()=>useQuery({queryKey:['patients'],queryFn:api.patients});export const usePatient=(id:string)=>useQuery({queryKey:['patient',id],queryFn:()=>api.patient(id),enabled:!!id});

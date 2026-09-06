@@ -1,0 +1,102 @@
+.memo-capture { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #233630; background: #f5f6f4; font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+.memo-capture * { box-sizing: border-box; }
+.memo-capture button, .memo-capture textarea { font: inherit; }
+.memo-capture button { min-height: 44px; border-radius: 8px; padding: 11px 18px; font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; transition: background .15s; }
+.memo-capture button:disabled { opacity: .4; cursor: not-allowed; }
+.memo-capture button:focus-visible, .memo-capture textarea:focus-visible, .memo-capture audio:focus-visible { outline: 3px solid #84bbaa; outline-offset: 4px; }
+.memo-capture { width: min(100% - 40px, 720px); margin: 56px auto 28px; }
+.memo-capture .eyebrow { display: flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: 1.5px; font-weight: 650; color: #63756d; }
+.memo-capture .brand-mark { display: grid; place-items: center; background: #204d40; color: #fff; border-radius: 7px; width: 27px; height: 27px; font-size: 21px; font-family: Georgia, serif; letter-spacing: -2px; padding-right: 2px; }
+.memo-capture .iteration { margin-left: auto; border: 1px solid #d7ded8; padding: 6px 9px; border-radius: 5px; font-size: 9px; }
+.memo-capture h1 { font-size: clamp(32px, 5vw, 42px); font-weight: 600; letter-spacing: -1.8px; margin: 23px 0 10px; }
+.memo-capture h1 > span { color: #799c8c; }
+.memo-capture .page-header > p { color: #6e7972; font-size: 15px; margin: 0 0 26px; }
+.memo-capture .demo-note { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px; background: #eef1e8; border: 1px solid #e0e5d7; border-radius: 9px; margin-bottom: 22px; font-size: 12px; line-height: 1.6; color: #627054; }
+.memo-capture .demo-note strong { display: block; color: #4a5e3d; font-weight: 600; }
+.memo-capture .status-dot { flex-shrink: 0; width: 6px; height: 6px; background: #8a9d66; border-radius: 50%; margin-top: 7px; }
+.memo-capture .card { background: #fff; border: 1px solid #dfe5df; border-radius: 12px; padding: 22px; box-shadow: 0 2px 4px #203c3003; }
+.memo-capture .section-heading { display: flex; align-items: center; gap: 10px; }
+.memo-capture .step { color: #86968d; background: #f3f5f2; border-radius: 5px; padding: 5px 7px; font-size: 10px; font-variant-numeric: tabular-nums; }
+.memo-capture h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.memo-capture .hint { margin-left: auto; font-size: 11px; color: #7b887f; }
+.memo-capture .record-area { text-align: center; background: #f8faf7; border: 1px solid #e9eee7; border-radius: 8px; padding: 25px 16px 23px; margin-top: 20px; }
+.memo-capture .sound-icon { display: flex; align-items: center; justify-content: center; height: 42px; gap: 4px; color: #8aab9a; }
+.memo-capture .sound-icon i { display: block; width: 3px; border-radius: 3px; background: currentColor; }
+.memo-capture .is-recording .sound-icon { color: #ba5148; }
+.memo-capture .record-status { font-size: 15px; font-weight: 550; margin: 14px 0 7px; font-variant-numeric: tabular-nums; }
+.memo-capture .record-help { font-size: 12px; color: #7b887f; margin: 0 0 21px; }
+.memo-capture .record-buttons { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.memo-capture .primary { background: #245442; color: #fff; border: 1px solid #245442; }
+.memo-capture .primary:hover:not(:disabled) { background: #193d30; }
+.memo-capture .secondary { background: #fff; color: #354b40; border: 1px solid #dce3dc; }
+.memo-capture .secondary:hover:not(:disabled) { background: #f1f5ef; }
+.memo-capture .divider { display: flex; align-items: center; gap: 15px; margin: 20px 0; color: #8a948c; font-size: 11px; }
+.memo-capture .divider::before, .memo-capture .divider::after { content: ''; flex: 1; height: 1px; background: #edf0ea; }
+.memo-capture .upload-row { display: flex; align-items: center; gap: 15px; }
+.memo-capture .upload-row button { flex-shrink: 0; }
+.memo-capture input[type=file] { display: none; }
+.memo-capture .file-info { font-size: 11px; color: #7b887f; overflow-wrap: anywhere; }
+.memo-capture .file-info strong { color: #445d4f; font-weight: 500; }
+.memo-capture .audio-preview { width: 100%; height: 36px; margin-top: 18px; }
+.memo-capture .actions { display: flex; align-items: center; justify-content: space-between; margin: 20px 0; }
+.memo-capture .transcribe { min-width: 177px; }
+.memo-capture .transcribe > span:last-child:not(.spinner) { margin-left: 16px; }
+.memo-capture .reset { border: 0; background: transparent; color: #758177; font-size: 12px; font-weight: 500; }
+.memo-capture .reset:hover { background: #e9ede7; }
+.memo-capture .error { color: #9a342e; background: #fff0ed; border: 1px solid #f0d2ce; border-radius: 8px; padding: 13px 16px; font-size: 13px; line-height: 1.5; }
+.memo-capture .result textarea { display: block; width: 100%; min-height: 150px; resize: vertical; border: none; background: transparent; padding: 22px 0; color: #304b3c; font-size: 15px; line-height: 1.8; }
+.memo-capture textarea::placeholder { color: #99a29b; font-size: 13px; }
+.memo-capture .result-footer { border-top: 1px solid #edf0ea; padding-top: 13px; color: #8b958d; font-size: 11px; }
+.memo-capture .journal { margin-top: 20px; }
+.memo-capture .journal-help { font-size: 12px; line-height: 1.6; color: #6e7972; margin: 16px 0; }
+.memo-capture .journal-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.memo-capture .journal-fields label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; font-weight: 600; }
+.memo-capture .journal-fields input { width: 100%; min-height: 44px; border: 1px solid #dce3dc; border-radius: 7px; padding: 10px 12px; font: inherit; font-size: 14px; font-weight: 400; color: #304b3c; background: #fafbf9; }
+.memo-capture .journal-fields input::placeholder { color: #89958c; }
+.memo-capture .journal-fields input:focus-visible { outline: 3px solid #84bbaa; outline-offset: 2px; }
+@media (max-width: 520px) { .memo-capture .journal-fields { grid-template-columns: 1fr; } }
+.memo-capture footer { display: flex; justify-content: space-between; margin-top: 23px; color: #8a968d; font-size: 10px; }
+.memo-capture .spinner { width: 14px; height: 14px; border: 2px solid #ffffff60; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 520px) { .memo-capture { margin-top: 28px; } .memo-capture .card { padding: 17px; } .memo-capture .upload-row { align-items: flex-start; flex-direction: column; gap: 10px; } .memo-capture .record-buttons { flex-direction: column; } .memo-capture footer { gap: 10px; flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .memo-capture *, .memo-capture *::before, .memo-capture *::after { animation: none !important; transition: none !important; } }
+
+.memo-capture { width: 100%; margin: 0; padding: 28px; border-radius: 12px; }
+.memo-capture .page-header { display: block; height: auto; min-height: 0; position: static; padding: 0; background: transparent; border: 0; box-shadow: none; }
+.memo-capture .page-header h1 { display: block; }
+.memo-capture footer { padding: 0; background: transparent; border: 0; }
+.memo-capture button { width: auto; }
+.memo-demo-page { margin: 0; background: #f5f6f4; }
+.memo-demo-page > #root { max-width: 780px; margin: 20px auto; }
+@media(max-width: 520px) { .memo-capture { padding: 16px; } }
+
+.status-examination { display: grid; gap: 24px; min-width: 0; }
+.status-examination .memo-capture h1 { font-size: clamp(25px, 3vw, 36px); letter-spacing: -1px; }
+.examination-form { padding: 24px; }
+.examination-form fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.examination-form p { color: #61766d; font-size: 13px; line-height: 1.6; }
+.examination-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 20px 0 28px; }
+.examination-form label { display: flex; flex-direction: column; gap: 7px; font-size: 12px; font-weight: 600; }
+.examination-form textarea, .examination-form select { font: inherit; font-weight: 400; width: 100%; border: 1px solid #cdded7; border-radius: 7px; background: #fff; color: #223b32; padding: 10px; }
+.examination-form textarea { resize: vertical; min-height: 76px; }
+.examination-form textarea:focus-visible, .examination-form select:focus-visible { outline: 2px solid #147565; outline-offset: 2px; }
+.finding-list { display: grid; gap: 16px; margin-bottom: 20px; }
+.finding-row { border: 1px solid #cdded7; border-left: 3px solid #338776; border-radius: 8px; padding: 16px; display: grid; gap: 14px; }
+.finding-controls { display: grid; grid-template-columns: 120px minmax(180px, 1fr) auto; gap: 16px; align-items: end; }
+.finding-surfaces { display: flex; gap: 14px; flex-wrap: wrap; }
+.finding-surfaces label { flex-direction: row; align-items: center; font-weight: 400; }
+.finding-row blockquote { margin: 0; padding: 10px; border-left: 2px solid #cdded7; font-size: 12px; color: #567064; }
+.examination-form .finding-warning, .examination-form .examination-error { color: #994221; background: #fff3e8; padding: 12px; border-radius: 6px; }
+.examination-form .examination-success { color: #12664f; background: #e6f5ee; padding: 14px; border-radius: 6px; }
+.examination-form button { min-height: 40px; padding: 10px 14px; border: 1px solid #cdded7; border-radius: 6px; background: #fff; cursor: pointer; }
+.examination-form .approve-examination { background: #096a59; color: white; padding: 14px 20px; }
+.examination-form button:disabled { opacity: .5; cursor: default; }
+.draft-chart-help { font-size: 12px; line-height: 1.5; padding: 0 20px; color: #567064; }
+.odontogram .tooth.draft-tooth { outline: 2px dashed #b37b18; outline-offset: -2px; }
+.odontogram .tooth { position: relative; min-height: 95px; }
+.tooth-surface-marks { display: flex; flex-wrap: wrap; gap: 1px; justify-content: center; min-height: 14px; }
+.tooth-surface-marks i { font-size: 8px; font-style: normal; border-radius: 2px; padding: 1px 3px; background: #e6eef5; color: #255892; }
+.tooth-surface-marks i.caries { background: #fbe3dc; color: #992c17; }
+.selected-findings { background: #fffaed; margin: 0 20px 20px; border-radius: 7px; padding: 14px; font-size: 13px; }
+.selected-findings p { margin: 6px 0; }
+@media (max-width: 700px) { .examination-fields, .finding-controls { grid-template-columns: 1fr; } .examination-form { padding: 16px; } .odontogram .teeth, .odontogram .jaw-guide { min-width: 640px; } .odontogram { overflow-x: auto; } }

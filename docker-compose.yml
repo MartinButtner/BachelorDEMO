@@ -17,7 +17,8 @@ services:
   journal-service:
     build: ./src/services/journal-service
     ports: ["8082:8080"]
-    environment: { ConnectionStrings__Journal: "Host=postgres;Database=dental;Username=prototype;Password=prototype" }
+    environment: { ConnectionStrings__Journal: "Host=postgres;Database=dental;Username=prototype;Password=prototype", FrontendOrigin: "http://localhost:3000" }
+    volumes: [journal-media:/journal-media]
     depends_on: { postgres: { condition: service_healthy } }
   memo-service:
     build: ./src/services/memo-service
@@ -39,3 +40,4 @@ services:
 volumes:
   postgres-data:
   audio-data:
+  journal-media:

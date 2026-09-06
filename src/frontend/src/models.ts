@@ -1,0 +1,17 @@
+export type Patient = { id:string; fakeIdentifier:string; displayName:string };
+export type Section = 'workspace'|'journal'|'xray'|'images'|'documents'|'ai'|'calendar'|'economy'|'audit';
+export type MediaCategory = 'xray'|'image'|'document';
+export type MediaAsset = { id:string; patientId:string; category:MediaCategory; originalName:string; contentType:string; size:number; url:string; uploadedAt:string };
+export type PatientProfile = { birth:string; phone:string; email:string; address:string; dentist:string; doctor:string; insurance:string; contact:string; guardian:string; consents:string[]; allergies:string[]; medicine:string[]; riskLevel:string };
+export type PatientDetails = Patient & { profile:PatientProfile };
+export type ToothStatus = 'healthy'|'caries'|'filling'|'crown'|'root'|'missing'|'implant';
+export type Tooth = { number:number; notation:string; status:ToothStatus; surfaces:Record<string,ToothStatus> };
+export type ToothChange = { id:string;patientId:string;number:number;notation:string;previousStatus:string;newStatus:string;surfacesJson:string;changedAt:string;changedBy:string };
+export type ServiceCode = { code:string; description:string; price:number };
+export type JournalNote = { id:string; patientId:string; encounterDate:string; providerInitials:string; serviceCode:string; subjective:string; objective:string; assessment:string; plan:string; status:string; createdAt:string; lockedAt:string; amendmentOfId?:string };
+export type JournalNoteInput = Pick<JournalNote,'providerInitials'|'serviceCode'|'subjective'|'objective'|'assessment'|'plan'>;
+export type TreatmentPlanItem = { id:string; patientId:string; toothNotation:string; description:string; serviceCode:string; priority:number; status:'proposed'|'accepted'|'completed'|'declined'; estimate:number; createdAt:string };
+export type LedgerLine = { id:string; patientId:string; date:string; serviceCode:string; description:string; providerInitials:string; price:number; patientShare:number; insuranceStatus:string; traceId:string };
+export type Appointment = { id:string; patientId:string; startAt:string; durationMinutes:number; provider:string; type:string; status:'booked'|'arrived'|'completed'|'no-show'|'cancelled'; recallMonths:number; reminderStatus:string; note:string };
+export type AccessEvent = { id:string; patientId:string; userName:string; role:string; action:string; occurredAt:string };
+export type Draft = { draftId:string; memoId:string; patientId:string; treatmentType:string; originalTranscript:string; fields:Record<string,string> };

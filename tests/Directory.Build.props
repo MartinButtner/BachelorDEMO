@@ -1,0 +1,7 @@
+<Project>
+  <!-- These two test projects share a folder, so their build artifacts must not collide. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'JournalService.Tests' Or '$(MSBuildProjectName)' == 'TranscriptionService.Tests'">
+    <BaseIntermediateOutputPath>obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <BaseOutputPath>bin/$(MSBuildProjectName)/</BaseOutputPath>
+  </PropertyGroup>
+</Project>
