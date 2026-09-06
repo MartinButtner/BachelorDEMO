@@ -1,458 +1,248 @@
-# CliniNote: Architecture Diagrams
+# Arkitekturdiagrammer
 
-Dette dokument samler de vigtigste Mermaid-diagrammer for CliniNote-prototypen. Diagrammerne beskriver den nuværende tekniske baseline: React-frontend, fire backend-services, PostgreSQL og lokal audio-storage.
+Diagrammerne beskriver den implementerede prototype. Det primære lokale AI-flow og det bevarede legacy-flow er vist separat. Brug kun fiktive patienter og syntetisk lyd. Se [arkitekturbeskrivelsen](architecture.md) for ansvar og begrænsninger og [ADR-oversigten](adr/README.md) for historik.
 
-> Systemet bruger udelukkende fake patienter, fake journaldata og en mock transcription-provider.
-
-## 1. Systemets overordnede arkitektur
+## 1. Samlet system og dataejerskab
 
 ```mermaid
 flowchart TB
-    subgraph Presentation[Presentation tier]
-        Browser[Browser]
-        Frontend[React + TypeScript + Vite]
-        Browser --> Frontend
+    UI["Browser: React frontend"]
+    T["Lokal Transcription Service :8091"]
+    W["FFmpeg + Whisper"]
+    O["Lokal Ollama :11434"]
+    J["Journal Service :8082"]
+    C[("PostgreSQL: clinical")]
+    Media[("journal-media")]
+    subgraph Legacy["Legacy memo-flow"]
+        M["Memo Service :8080"]
+        A["Audio Processing :8000"]
+        Mock["Transcription Service :8081: mock-endpoint"]
+        MDB[("PostgreSQL: memo")]
+        AV[("audio-data")]
+        Client["Legacy API-klient"]
     end
-
-    subgraph Services[Application / service tier]
-        Memo[Memo Service\nASP.NET Core]
-        Audio[Audio Processing Service\nFastAPI + NumPy]
-        Transcription[Transcription Service\nASP.NET Core]
-        Journal[Journal Service\nASP.NET Core + EF Core]
-    end
-
-    subgraph Data[Data / storage tier]
-        PostgreSQL[(PostgreSQL)]
-        AudioVolume[(Docker audio volume)]
-    end
-
-    Frontend -->|REST / JSON / multipart| Memo
-    Memo -->|HTTP multipart| Audio
-    Memo -->|HTTP audio + MemoId| Transcription
-    Memo -->|HTTP JSON| Journal
-    Memo --> AudioVolume
-    Journal --> PostgreSQL
-    Memo --> PostgreSQL
+    UI -->|"lyd /api/transcriptions"| T
+    T --> W
+    T -->|"tekst til strukturering"| O
+    UI -->|"klinikdata og godkendt status"| J
+    J --> C
+    J --> Media
+    Client --> M
+    Client -->|"review og godkendelse af legacy-udkast"| J
+    M --> A
+    M --> Mock
+    M -->|"opret legacy-udkast"| J
+    M --> MDB
+    M --> AV
 ```
 
-## 2. N-tier model
+`memo` og `clinical` er schemas i samme database `dental`. Transcription på 8091 og 8081 er to kørsler af samme servicekode med forskellig lokal opsætning. Diagrammet viser kald; HTTP-svar går tilbage til klienten. Den aktuelle AI-fane kalder ikke Memo Service.
 
-```mermaid
-flowchart LR
-    P[Presentation tier\nReact frontend]
-    S[Application / service tier\nMemo, Audio, Transcription, Journal]
-    D[Data tier\nPostgreSQL + audio volume]
-
-    P -->|REST| S
-    S -->|EF Core / filesystem abstraction| D
-
-    classDef tier fill:#e5efdf,stroke:#486149,color:#17211f,stroke-width:1px
-    class P,S,D tier
-```
-
-### Ansvarsfordeling
-
-| Tier | Ansvar |
-| --- | --- |
-| Presentation | Patientvalg, optagelse/upload, statusvisning, review og approval |
-| Application/service | Workflow, DSP, transcription boundary og journalstrukturering |
-| Data | Persistente memoer, journaludkast, approved entries og audiofiler |
-
-## 3. Service boundaries
-
-```mermaid
-flowchart LR
-    Frontend[Frontend]
-    Memo[Memo Service\nWorkflow owner]
-    Audio[Audio Processing\nDSP owner]
-    Transcription[Transcription Service\nSpeech boundary]
-    Journal[Journal Service\nClinical domain owner]
-    Db[(PostgreSQL)]
-    Files[(Audio volume)]
-
-    Frontend --> Memo
-    Memo --> Audio
-    Memo --> Transcription
-    Memo --> Journal
-    Memo --> Files
-    Journal --> Db
-
-    Memo -. owns .-> MemoSchema[(memo schema)]
-    Journal -. owns .-> ClinicalSchema[(clinical schema)]
-    MemoSchema --> Db
-    ClinicalSchema --> Db
-```
-
-Services må ikke læse hinandens tabeller direkte. Kommunikation på tværs af servicegrænser sker gennem HTTP-kontrakter.
-
-## 4. Complete memo dataflow
-
-```mermaid
-flowchart TD
-    Source{Memo source}
-    Web[Web browser]
-    Mobile[Mobile client]
-    Upload[Uploaded audio]
-    Recorder[External recorder]
-    Intake[POST /api/memos]
-    Stored[Memo persisted\nStatus: Received]
-    Process[Audio processing\nStatus: AudioProcessing]
-    Processed[Processed WAV\nStatus: AudioProcessed]
-    Speech[Transcription\nStatus: Transcribing]
-    Text[Canonical transcription\nStatus: Transcribed]
-    Structure[Journal structuring\nStatus: Structuring]
-    Draft[JournalDraft created\nStatus: ReadyForReview]
-    Review[User reviews and edits]
-    Approved[JournalEntry approved\nMemo: Approved]
-    Failed[Failed\nErrorMessage persisted]
-
-    Source --> Web --> Intake
-    Source --> Mobile --> Intake
-    Source --> Upload --> Intake
-    Source --> Recorder --> Intake
-    Intake --> Stored --> Process --> Processed --> Speech --> Text --> Structure --> Draft --> Review --> Approved
-    Intake -. invalid input .-> Failed
-    Process -. downstream error .-> Failed
-    Speech -. provider error .-> Failed
-    Structure -. journal error .-> Failed
-```
-
-## 5. Main sequence: upload to journal draft
+## 2. Primært flow: lyd til statusforslag
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor Dentist
-    participant UI as React frontend
-    participant M as Memo Service
-    participant DB as PostgreSQL memo schema
-    participant FS as Audio volume
-    participant A as Audio Processing Service
-    participant T as Transcription Service
-    participant P as MockOmilonTranscriptionProvider
-    participant J as Journal Service
-    participant CDB as PostgreSQL clinical schema
-
-    Dentist->>UI: Choose patient, treatment and source
-    Dentist->>UI: Record or select audio
-    UI->>M: POST /api/memos multipart/form-data
-    M->>FS: Save original audio
-    M->>DB: Create Memo(Received)
-    M-->>UI: 202 Accepted + MemoId
-
-    M->>DB: Status = AudioProcessing
-    M->>A: POST /internal/audio/process\nX-Memo-Id + audio
-    A-->>M: Processed WAV + metadata
-    M->>FS: Save processed audio
-    M->>DB: Status = AudioProcessed
-
-    M->>DB: Status = Transcribing
-    M->>T: POST /internal/transcriptions\nX-Memo-Id + processed audio
-    T->>P: TranscribeAsync(AudioInput)
-    P-->>T: TranscriptionResult
-    T-->>M: Canonical transcription response
-    M->>DB: Store TranscriptionId\nStatus = Transcribed
-
-    M->>DB: Status = Structuring
-    M->>J: POST /internal/journal-drafts\nMemoId + transcript
-    J->>CDB: Persist JournalDraft and suggested fields
-    CDB-->>J: DraftId
-    J-->>M: DraftId + structured fields
-    M->>DB: Store JournalDraftId\nStatus = ReadyForReview
-    UI->>M: Poll GET /api/memos/{memoId}
-    M-->>UI: ReadyForReview + DraftId
-    UI->>J: GET /api/journal-drafts/{draftId}
-    J-->>UI: Transcript + editable fields
+    actor User as Bruger
+    participant UI as React / StatusExaminationView
+    participant T as TranscriptionsController
+    participant W as Whisper-provider / FFmpeg
+    participant O as Ollama-statusprovider
+    User->>UI: Optag eller upload syntetisk lyd
+    UI->>T: POST /api/transcriptions (file, journalType=statusExamination)
+    T->>T: Validér filtype og størrelse
+    T->>W: TranscribeAsync(stream)
+    W->>W: Midlertidig fil, dekodning, oprydning og Whisper
+    W-->>T: Råtransskription
+    T->>O: StructureExaminationAsync(text)
+    O->>O: Lokal model, JSON-validering, tekst- og tandkontrol
+    alt Strukturering lykkes
+        O-->>T: Statusfelter, tandfund og eventuelle advarsler
+        T-->>UI: 200: transcription + examination
+    else Strukturering fejler efter vellykket Whisper
+        O-->>T: Fejl
+        T-->>UI: 200: transcription + journalError
+        UI->>UI: Tom formular til manuel udfyldning
+    end
+    User->>UI: Gennemgå tekst, tænder og flader
 ```
 
-## 6. Review and approval sequence
+Lyd-/Whisper-fejl returneres som HTTP-fejl og giver ikke et nyt forslag. Requesten venter på et samlet svar uden streaming eller polling. `/ai-demo.html` følger samme vej uden `journalType`, men bruger firefeltsprovideren og viser `journal` i svaret.
+
+## 3. Statusgodkendelse og transaktion
 
 ```mermaid
 sequenceDiagram
-    actor Dentist
-    participant UI as React frontend
+    actor User as Bruger
+    participant UI as StatusExaminationView
     participant J as Journal Service
-    participant CDB as PostgreSQL clinical schema
-    participant M as Memo Service
-    participant MDB as PostgreSQL memo schema
-
-    UI->>J: GET /api/journal-drafts/{draftId}
-    J-->>UI: Original transcript + suggested values
-    Dentist->>UI: Edit structured fields
-    UI->>J: POST /api/journal-drafts/{draftId}/approve
-    J->>CDB: Create JournalEntry with approved values
-    J-->>UI: entryId
-    UI->>M: POST /api/memos/{memoId}/approved
-    M->>MDB: Status = Approved
-    M-->>UI: Approved status
-    UI->>J: GET /api/patients/{patientId}/entries
-    J-->>UI: Approved journal history
+    participant DB as PostgreSQL clinical
+    User->>UI: Ret og godkend statusundersøgelse
+    UI->>UI: Validér og oversæt Haderup til FDI-patches
+    UI->>J: POST /api/patients/{id}/status-examinations (draftId, note, teeth)
+    J->>J: Validér payload og patient
+    J->>DB: Find notat med draftId
+    alt Notat findes allerede for samme patient
+        DB-->>J: Eksisterende notat
+        J-->>UI: 200: eksisterende notat
+    else Nyt id
+        J->>DB: SaveChanges: JournalNotes, Teeth, ToothChanges, AccessEvents
+        Note over J,DB: Én databasetransaktion, ingen regning
+        DB-->>J: Gemt
+        J-->>UI: 200: notat
+    end
+    UI->>UI: Genhent journal, tandkort og historik
 ```
 
-## 7. Memo state machine
+Et eksisterende id hos en anden patient giver `409`. Dubletkontrollen håndterer genforsøg efter afsluttet lagring; samtidige kald er ikke vist som en garanti for konfliktfri genforsøg. Det nye flow opretter ikke legacy `Drafts` eller `Entries`.
+
+## 4. Legacy memo-flow
+
+```mermaid
+sequenceDiagram
+    participant C as Legacy API-klient
+    participant M as Memo Service
+    participant S as Memo-schema og audio-data
+    participant A as Python Audio Processing
+    participant T as Intern mock-transskription
+    participant J as Journal Service
+    C->>M: POST /api/memos (audio, patientId, treatmentType, sourceType)
+    M->>S: Gem original lyd og Received
+    M-->>C: 202 + memoId
+    Note over M: Task.Run starter MemoWorkflow
+    M->>S: AudioProcessing
+    M->>A: POST /internal/audio/process + X-Memo-Id
+    A-->>M: WAV + metadata-header
+    M->>S: Gem WAV og AudioProcessed
+    M->>S: Transcribing
+    M->>T: POST /internal/transcriptions + X-Memo-Id
+    T-->>M: Mock TranscriptionResult
+    M->>S: TranscriptionId og Transcribed
+    M->>S: Structuring
+    M->>J: POST /internal/journal-drafts (memoId, transcript, patientId, treatmentType)
+    J-->>M: Gemt draftId og felter
+    M->>S: JournalDraftId og ReadyForReview
+    C->>M: GET /api/memos/{id}
+    M-->>C: Status og draftId
+    C->>J: GET /api/journal-drafts/{id}
+    J-->>C: Transskription og redigerbare felter
+    C->>J: POST /api/journal-drafts/{id}/approve
+    J-->>C: entryId; Entry og JournalNote gemt
+    opt Klienten opdaterer også memo-status
+        C->>M: POST /api/memos/{id}/approved
+        M->>S: Approved
+    end
+```
+
+Den bevarede frontendfunktion `api.approve` udfører ikke det sidste valgfrie kald. Der findes ingen samlet transaktion mellem Journal og Memo. Fejl inde i workflowet forsøges gemt som `Failed` med fejlbesked; jobs genoptages ikke efter processtop. Ugyldig upload kan afvises før en memo-række eksisterer.
+
+## 5. Legacy memoens normale statusrækkefølge
 
 ```mermaid
 stateDiagram-v2
     [*] --> Received
-    Received --> AudioProcessing: workflow starts
-    AudioProcessing --> AudioProcessed: DSP succeeds
-    AudioProcessed --> Transcribing: transcription starts
-    Transcribing --> Transcribed: provider returns result
-    Transcribed --> Structuring: journal request starts
-    Structuring --> ReadyForReview: draft persisted
-    ReadyForReview --> Approved: user approves
-
-    Received --> Failed: validation or storage error
-    AudioProcessing --> Failed: DSP error
-    Transcribing --> Failed: provider error
-    Structuring --> Failed: journal error
-
-    Failed --> [*]
+    Received --> AudioProcessing
+    AudioProcessing --> AudioProcessed
+    AudioProcessed --> Transcribing
+    Transcribing --> Transcribed
+    Transcribed --> Structuring
+    Structuring --> ReadyForReview
+    ReadyForReview --> Approved: særskilt API-kald
+    AudioProcessing --> Failed
+    Transcribing --> Failed
+    Structuring --> Failed
     Approved --> [*]
+    Failed --> [*]
 ```
 
-## 8. Memo entity and persistence model
+Dette er den forventede rækkefølge. `Memo.MoveTo` håndhæver ikke overgangene, og workflowfejl kan også opstå mellem de viste trin. Statusmodellen bruges ikke i det lokale AI-flow.
+
+## 6. Datamodel og lagringsgrænser
 
 ```mermaid
-erDiagram
-    MEMO {
-        uuid Id PK
-        string PatientId
-        string TreatmentType
-        string SourceType
-        string Status
-        string OriginalAudioPath
-        string ProcessedAudioPath
-        uuid TranscriptionId
-        uuid JournalDraftId
-        datetime CreatedAt
-        datetime UpdatedAt
-        string ErrorMessage
-    }
-
-    MEMO ||--o| AUDIO_FILE : references
-    MEMO ||--o| PROCESSED_AUDIO_FILE : references
-
-    AUDIO_FILE {
-        string Path PK
-        string StorageType
-    }
-
-    PROCESSED_AUDIO_FILE {
-        string Path PK
-        string StorageType
-    }
-```
-
-Memo Service owns the `MEMO` record. Audio paths refer to the Docker volume through `IAudioStorage`; audio bytes are not stored in PostgreSQL.
-
-## 9. Journal domain model
-
-```mermaid
-erDiagram
-    PATIENT ||--o{ JOURNAL_DRAFT : has
-    PATIENT ||--o{ JOURNAL_ENTRY : has
-    JOURNAL_DRAFT ||--o{ JOURNAL_DRAFT_FIELD : contains
-    JOURNAL_DRAFT ||--o| JOURNAL_ENTRY : produces
-
-    PATIENT {
-        string Id PK
-        string FakeIdentifier
-        string DisplayName
-    }
-
-    JOURNAL_DRAFT {
-        string Id PK
-        string PatientId FK
-        string MemoId
-        string TreatmentType
-        string OriginalTranscript
-        string FieldsJson
-        datetime CreatedAt
-    }
-
-    JOURNAL_DRAFT_FIELD {
-        string Id PK
-        string JournalDraftId FK
-        string FieldName
-        string SuggestedValue
-        string ApprovedValue
-    }
-
-    JOURNAL_ENTRY {
-        string Id PK
-        string PatientId FK
-        string SourceDraftId FK
-        string TreatmentType
-        string ValuesJson
-        datetime ApprovedAt
-    }
-```
-
-`OriginalTranscript`, suggested values and approved values skal kunne evalueres separat. Et draft bliver ikke automatisk til en approved journal entry.
-
-## 10. Transcription adapter boundary
-
-```mermaid
-classDiagram
-    class TranscriptionEndpoint {
-        +POST /internal/transcriptions()
-    }
-    class ITranscriptionProvider {
-        <<interface>>
-        +TranscribeAsync(AudioInput, CancellationToken) TranscriptionResult
-    }
-    class MockOmilonTranscriptionProvider {
-        +TranscribeAsync(AudioInput, CancellationToken) TranscriptionResult
-    }
-    class OmilonTranscriptionProvider {
-        +TranscribeAsync(AudioInput, CancellationToken) TranscriptionResult
-    }
-    class AudioInput {
-        +Stream Content
-        +string FileName
-        +string ContentType
-        +Guid MemoId
-    }
-    class TranscriptionResult {
-        +Guid TranscriptionId
-        +Guid MemoId
-        +string Provider
-        +string Language
-        +string Text
-        +double Confidence
-    }
-
-    TranscriptionEndpoint --> ITranscriptionProvider
-    ITranscriptionProvider <|.. MockOmilonTranscriptionProvider
-    ITranscriptionProvider <|.. OmilonTranscriptionProvider
-    ITranscriptionProvider --> AudioInput
-    ITranscriptionProvider --> TranscriptionResult
-```
-
-Memo Service modtager kun den canonical `TranscriptionResult`. Den kender ikke Omilons konkrete API-format.
-
-## 11. Journal structuring strategy
-
-```mermaid
-classDiagram
-    class IJournalStructuringStrategy {
-        <<interface>>
-        +Supports(treatmentType) bool
-        +Structure(transcript) Dictionary
-    }
-    class FillingStructuringStrategy {
-        +Supports(treatmentType) bool
-        +Structure(transcript) Dictionary
-    }
-    class ExaminationStructuringStrategy {
-        +Supports(treatmentType) bool
-        +Structure(transcript) Dictionary
-    }
-    class RootCanalStructuringStrategy {
-        +Supports(treatmentType) bool
-        +Structure(transcript) Dictionary
-    }
-    class JournalService {
-        +CreateDraft(transcript, treatmentType) JournalDraft
-    }
-
-    IJournalStructuringStrategy <|.. FillingStructuringStrategy
-    IJournalStructuringStrategy <|.. ExaminationStructuringStrategy
-    IJournalStructuringStrategy <|.. RootCanalStructuringStrategy
-    JournalService --> IJournalStructuringStrategy
-```
-
-## 12. Docker Compose deployment
-
-```mermaid
-graph TB
-    subgraph Host[Developer machine]
-        Browser[Browser :3000]
-        Compose[Docker Compose]
-
-        subgraph Containers[Compose containers]
-            FE[frontend\nNginx :80]
-            MS[memo-service\n:8080]
-            APS[audio-processing-service\n:8000]
-            TS[transcription-service\n:8080]
-            JS[journal-service\n:8080]
-            PG[(postgres\n:5432)]
-        end
-
-        AV[(audio-data volume)]
-        PV[(postgres-data volume)]
+flowchart LR
+    subgraph Browser["Browserens midlertidige state"]
+        Raw["Råtransskription"]
+        Proposal["Statusforslag + draftId"]
     end
+    subgraph Clinical["Journal ejer clinical-schema"]
+        Patients["Patients / PatientProfiles"]
+        Notes["JournalNotes"]
+        Teeth["Teeth: PatientId + Number"]
+        Changes["ToothChanges"]
+        Audit["AccessEvents"]
+        Drafts["Legacy Drafts: OriginalTranscript + FieldsJson"]
+        Entries["Legacy Entries: SourceDraftId + ValuesJson"]
+        Other["Media, TreatmentPlanItems, LedgerLines, Appointments"]
+    end
+    subgraph Memo["Memo ejer memo-schema og lydvolumen"]
+        Memos["Memos: status, id-referencer og lydstier"]
+        Files["Original og behandlet lyd"]
+    end
+    Proposal -->|"godkendt tekst"| Notes
+    Proposal -->|"godkendte patches"| Teeth
+    Proposal -->|"historik ved godkendelse"| Changes
+    Proposal -->|"godkendelseshændelse"| Audit
+    Drafts -->|"legacy-godkendelse"| Entries
+    Drafts -->|"legacy-godkendelse"| Notes
+    Memos -.->|"JournalDraftId via API"| Drafts
+    Memos --> Files
+```
 
-    Browser --> FE
-    FE --> MS
-    FE --> JS
-    MS --> APS
-    MS --> TS
-    MS --> JS
-    MS --> AV
-    JS --> PG
+Figuren viser logiske dataforbindelser og API-effekter, ikke en påstand om foreign keys. Legacy-felter ligger i JSON-kolonner; der findes ingen særskilt `JournalDraftField`-tabel. AI-forslag og fuld råtransskription har ingen selvstændig vedvarende serverrække. Journalnotatets id sættes til frontendens `draftId` ved statusgodkendelse.
+
+## 7. Provider-grænser
+
+```mermaid
+flowchart TB
+    New["POST /api/transcriptions"] --> Speech["Services.ITranscriptionProvider"]
+    Speech --> Whisper["WhisperTranscriptionProvider"]
+    New --> Four["IJournalStructuringProvider"]
+    New --> Status["IStatusExaminationProvider"]
+    Four --> Ollama["OllamaJournalStructuringProvider"]
+    Status --> Ollama
+    Ollama --> Model["Lokal Ollama / Qwen3"]
+    Old["POST /internal/transcriptions"] --> Canonical["Domain.ITranscriptionProvider"]
+    Canonical --> Mock["MockOmilonTranscriptionProvider"]
+```
+
+De to interfaces med navnet `ITranscriptionProvider` har forskellige namespaces, signaturer og returtyper. En rigtig Omilon-adapter er ikke implementeret. Legacy-udkast får faste demofelter fra endpointets switch på behandlingstype. `IJournalStructuringStrategy` og `FillingStructuringStrategy` findes i kode og tests, men endpointet kalder dem ikke.
+
+## 8. Lokal deployment
+
+```mermaid
+flowchart TB
+    Browser["Browser på udviklermaskinen"]
+    subgraph Host["Lokale processer"]
+        Vite["Vite :3000, alternativ til Nginx"]
+        API["dotnet Transcription :8091"]
+        Models["FFmpeg + Whisper-model på disk"]
+        Ollama["Ollama :11434"]
+    end
+    subgraph Docker["Docker Compose"]
+        Nginx["frontend: Nginx, host :3000"]
+        J["journal-service, host :8082"]
+        M["memo-service, host :8080"]
+        A["audio-processing-service, host :8000"]
+        T["transcription-service, host :8081"]
+        PG[("postgres:5432 internt")]
+        PV[("postgres-data")]
+        AV[("audio-data")]
+        MV[("journal-media")]
+    end
+    Browser -->|"statiske filer: vælg én"| Vite
+    Browser -->|"statiske filer: vælg én"| Nginx
+    Browser -->|"AI-kald"| API
+    Browser -->|"klinik-API"| J
+    API --> Models
+    API --> Ollama
+    M --> A
+    M --> T
+    M --> J
+    M --> PG
+    J --> PG
     PG --> PV
-    Compose -. manages .-> Containers
+    M --> AV
+    J --> MV
 ```
 
-## 13. Request correlation
-
-```mermaid
-flowchart LR
-    Request[Incoming memo request]
-    MemoId[MemoId = UUID]
-    Correlation[CorrelationId = MemoId]
-    AudioCall[Audio service request]
-    TranscriptionCall[Transcription request]
-    JournalCall[Journal request]
-    Logs[Structured logs]
-
-    Request --> MemoId --> Correlation
-    Correlation --> AudioCall
-    Correlation --> TranscriptionCall
-    Correlation --> JournalCall
-    Correlation --> Logs
-
-    Logs --> Trace[Traceable workflow without audio or patient content]
-```
-
-## 14. Failure handling
-
-```mermaid
-flowchart TD
-    Start[Workflow step]
-    Try{Call succeeds?}
-    Continue[Persist next status\ncontinue workflow]
-    Catch[Catch exception]
-    Error[Persist Failed + ErrorMessage]
-    Poll[Frontend displays Failed]
-
-    Start --> Try
-    Try -->|yes| Continue
-    Try -->|no| Catch --> Error --> Poll
-```
-
-## 15. Future production evolution
-
-```mermaid
-flowchart LR
-    Prototype[Current prototype\nDocker Compose + mock provider]
-    Production[Possible production architecture]
-    Auth[Authentication and authorization]
-    Secrets[Secret manager]
-    Audit[Audit logging]
-    CloudAudio[Object storage]
-    Omilon[Real Omilon adapter]
-    Orchestration[Kubernetes, only if operationally justified]
-
-    Prototype --> Production
-    Production --> Auth
-    Production --> Secrets
-    Production --> Audit
-    Production --> CloudAudio
-    Production --> Omilon
-    Production --> Orchestration
-```
-
-Kubernetes, cloud storage, real Omilon integration, authentication, GDPR controls and clinical validation are future work. They are intentionally not required for the local bachelor-project prototype.
+Vite og Nginx kan ikke samtidig bruge værtsport 3000. Browserens API-kald går direkte til de publicerede porte; Nginx er ikke en gateway. Compose alene konfigurerer ikke lokal Whisper/Ollama. En minimal klinik med AI bruger Journal/PostgreSQL i Compose, én frontend og de lokale AI-processer.

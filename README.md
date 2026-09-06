@@ -1,70 +1,101 @@
 # Tandlægejournal
 
-Tandlægejournal is a Bachelor of Engineering prototype for speech-based dental clinical documentation. It uses fake patients and fake clinical content only. It is not a medical device and must not be connected to real patient records.
+Bachelorprototype til at omsætte indtalt tandlægediktat til et forslag, som brugeren gennemgår og godkender. Projektet bruger fiktive patienter og syntetisk lyd og er ikke klar til klinisk brug. Det tidligere projektnavn CliniNote kan stadig forekomme i koden.
 
-## Iteration 2: local Whisper + Ollama
+## Aktuel funktionalitet
 
-The **Journalføring AI** tab now uses the tested local audio → Whisper → Qwen3 flow. It displays the raw transcript and four editable fields (tooth number, diagnosis, surface, treatment). It does not save the proposal or audio. An Ollama failure preserves the transcript and allows manual entry. The rest of the existing clinic UI and services are retained.
+**Journalføring AI** bruger lokal Whisper til talegenkendelse og lokal Ollama/Qwen3 til at foreslå en statusundersøgelse med otte tekstfelter og flere tandfund. Brugeren retter forslagene og ser dem på det eksisterende tandkort med Haderup-notation. Godkendelse gemmer journalnotat, tandændringer og log samlet i Journal Service. Der oprettes ingen regning i dette flow.
 
-A standalone page uses the same component and works without the clinic database:
+Der findes tre indgange, som skal holdes adskilt:
 
-**http://localhost:3000/ai-demo.html**
+| Indgang | Behandling | Lagring |
+| --- | --- | --- |
+| **Journalføring AI** i klinikken | Direkte til Transcription Service: FFmpeg → Whisper → Ollama → review | Godkendt notat og tandændringer i PostgreSQL; forslag holdes i frontend indtil godkendelse |
+| **/ai-demo.html** | Samme lokale API, men fire felter: tandnummer, diagnose, flade og behandling | Ingen gemmefunktion; forslag og transskription bliver på siden |
+| **Legacy memo-API** | Memo Service → Python Audio Processing → mock-transskription → journaludkast | Memo-status, original og behandlet lyd, transskription i journaludkast samt godkendte data |
 
-Prerequisites: .NET 10 SDK, Node 22.12+ / npm, FFmpeg (`brew install ffmpeg` on macOS), and Ollama running with `qwen3:8b` (`ollama list`). The Whisper multilingual small model must be at `src/services/transcription-service/models/ggml-small.bin`; it has been copied into this working folder and is excluded from Git. On another machine, download [ggml-small.bin](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin) to that path.
+Den aktuelle klinikvisning bruger ikke Memo Service eller Python Audio Processing. Legacy-endpoints og klientkode er bevaret, men er ikke tilsluttet den aktuelle AI-fane.
 
-From this repository root, open two terminals:
+## Start det lokale AI-flow
+
+Forudsætninger: .NET 10 SDK, Node 22.12+ med npm, FFmpeg, Ollama med modellen `qwen3:8b` og Whisper-modellen `ggml-small.bin`. Docker med Compose kræves også for klinik og database; firefeltsdemoen kan køre uden dem.
+
+1. Installér FFmpeg, fx `brew install ffmpeg` på macOS. Start Ollama og hent modellen med `ollama pull qwen3:8b`, hvis den mangler.
+2. Placér [Whisper multilingual small-modellen](https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin) i `src/services/transcription-service/models/ggml-small.bin`. Modelfilen er udeladt fra Git og følger derfor ikke med en kloning.
+3. Start API'et fra projektroden i en terminal:
+
+   ```sh
+   dotnet run --project src/services/transcription-service --launch-profile http
+   ```
+
+4. Start frontend i en anden terminal fra projektroden:
+
+   ```sh
+   npm --prefix src/frontend ci
+   npm --prefix src/frontend run dev
+   ```
+
+Åbn **http://localhost:3000/ai-demo.html** for firefeltsdemoen. Indtal fx: “Tand 26 har caries distalt. Der anlægges en kompositfyldning.” Resultatet er et forslag, som kan indeholde genkendelsesfejl. Understøttede uploads: WAV, MP3, M4A, WebM, OGG og MP4, højst 10 MiB og 2 minutter.
+
+For at bruge hele klinikken med statusundersøgelse, start desuden journal og database:
 
 ```sh
-dotnet run --project src/services/transcription-service --launch-profile http
+docker compose up -d --build journal-service
 ```
 
-```sh
-cd src/frontend
-npm ci
-npm run dev
-```
+Åbn **http://localhost:3000**, gå gennem demo-login, vælg en patient og åbn **Journalføring AI**. Se [statusvejledningen](docs/status-examination.md) for et eksempel med flere tænder.
 
-The new API uses **localhost:8091** so it can coexist with the earlier Compose transcription port 8081. Open the standalone page above, or use the clinic's **Journalføring AI** tab when its existing Journal service/database are running. If Docker already occupies port 3000, stop only its frontend (`docker compose stop frontend`) before starting Vite; this retains database volumes.
+### Frontend i Docker
 
-Record: “Tand 26 har caries distalt. Der anlægges en kompositfyldning.” Stop and transcribe. Expected proposal: `26`, `caries`, `distal`, `kompositfyldning`. The displayed raw text remains exactly what Whisper recognized and may contain recognition errors. Fields can be edited; reset clears everything. Only synthetic audio, maximum 10 MiB / 2 minutes, is supported in this iteration.
-
-If the clinic already runs in Docker, leave its services running, start the local API on 8091, and rebuild only the frontend:
+Hvis frontend allerede kører i Docker på port 3000, kan den fortsat bruges sammen med det lokale API på 8091. Genbyg ved frontendændringer:
 
 ```sh
 docker compose up -d --build --no-deps frontend
 ```
 
-Then both the existing clinic and `/ai-demo.html` are served on port 3000; no Vite process is needed in this mode. Docker serves the frontend only for the new AI flow; Whisper and Ollama run on the Mac.
+Kommandoen forudsætter, at de ønskede backend-services allerede kører. Hvis du i stedet vil bruge Vite, frigiv port 3000 med `docker compose stop frontend` og start Vite som ovenfor. Databasevolumener bevares.
 
-Read [docs/local-ai.md](docs/local-ai.md) for configuration, errors, and test commands.
+### Hele Compose-miljøet og legacy-API'et
 
-## Existing clinic / Compose demo
-
-Install Docker Desktop with Compose, then run:
-
-```bash
-docker compose up --build
+```sh
+docker compose up -d --build
 ```
 
-Open http://localhost:3000. The demo uses seeded patients, a mock Danish transcription provider, PostgreSQL persistence for clinical drafts/entries, and a Docker volume for uploaded audio.
+Dette starter klinikken og det gamle memo-flow med mock-provider. **Det starter ikke den lokale Whisper/Ollama-opsætning.** Den aktuelle AI-fane kræver stadig API'et på 8091 og Ollama på værtsmaskinen. For en tom database kan journal først initialiseres med `docker compose up -d --build journal-service`, før resten startes; databaseinitialiseringen har ikke en koordineret migrationsproces.
 
-## Services
+## Services og porte
 
-- Frontend: React, TypeScript, Vite, port 3000
-- Memo Service: ASP.NET Core workflow orchestrator, port 8080
-- Audio Processing: FastAPI/NumPy WAV validation and normalization, port 8000
-- Transcription: ASP.NET Core canonical provider boundary, port 8081
-- Journal: ASP.NET Core/EF Core clinical domain, port 8082
-- PostgreSQL: logical `clinical` schema owned by Journal Service
+| Komponent | Standardadresse fra værtsmaskinen | Ansvar |
+| --- | --- | --- |
+| React / Vite eller Nginx | `http://localhost:3000` | Klinik, review og separat AI-demo |
+| Lokal Transcription Service | `http://localhost:8091` | FFmpeg, Whisper og journalstrukturering via Ollama |
+| Ollama | `http://localhost:11434` | Lokal modelkørsel med `qwen3:8b` |
+| Journal Service | `http://localhost:8082` | Klinikdata og godkendelse; ejer `clinical`-schema |
+| Memo Service, legacy | `http://localhost:8080` | Workflow og lydlager; ejer `memo`-schema |
+| Audio Processing, legacy | `http://localhost:8000` | Python/NumPy-validering, konvertering og normalisering |
+| Transcription Service i Compose | `http://localhost:8081` | Samme servicekode; legacy mock-endpoint kan bruges uden lokale modeller |
+| PostgreSQL | `postgres:5432` internt i Compose | Database `dental`; ingen publiceret værtsport |
 
-Important endpoints are `POST /api/memos`, `GET /api/memos/{memoId}`, `POST /internal/audio/process`, `POST /internal/transcriptions`, `POST /internal/journal-drafts`, `GET /api/journal-drafts/{id}`, and `POST /api/journal-drafts/{id}/approve`.
+Frontend kalder API'erne fra browseren. Nginx serverer statiske filer og er ikke en API-gateway. Standardopsætningen bruger localhost og er beregnet til browseren på udviklermaskinen.
 
-## Tests and limitations
+## Dokumentation og kontrol
 
-The Python unit fixture can be run with `pytest tests/test_audio_processing.py` in Python 3.12+. C# xUnit projects are intentionally kept as the next small test increment; the HTTP contracts and strategy mapping are isolated so they can be tested without external services. The legacy Audio Processing service accepts mono 16-bit WAV. The new local AI flow supports browser recording, WAV, MP3, M4A, WebM, OGG and MP4 through FFmpeg and bypasses that legacy processor. The current async orchestration is prototype-level and should gain durable background jobs, retries, authentication, authorization, GDPR controls, consent, audit logging, encryption, retention, clinical validation, and medical-device assessment before production.
+- [Arkitektur og ansvar](docs/architecture.md)
+- [Diagrammer for begge flows, data og deployment](docs/diagrams.md)
+- [Lokal AI: konfiguration, kontrakter, fejlhåndtering og tests](docs/local-ai.md)
+- [Statusundersøgelse: brug, Haderup og godkendelse](docs/status-examination.md)
+- [Arkitekturbeslutninger og historik](docs/adr/README.md)
 
-See [docs/architecture.md](docs/architecture.md) for design rationale and [docs/diagrams.md](docs/diagrams.md) for the complete Mermaid diagram set. The legacy internal transcription endpoint is retained for compatibility with the original demo. A future Omilon integration could implement `ITranscriptionProvider` behind the existing transcription API boundary, configure credentials through secrets, and leave Memo and Journal contracts unchanged.
+Grundlæggende checks fra projektroden:
 
-## Indtalt statusundersøgelse og Haderup
+```sh
+dotnet build BachelorKodeMock.sln
+dotnet test BachelorKodeMock.sln
+dotnet run --project tests/LocalMemo.Tests
+npm --prefix src/frontend test
+npm --prefix src/frontend run build
+```
 
-**Journalføring AI** udfylder nu en redigerbar statusundersøgelse med flere tandfund og viser dem på det eksisterende tandkort. Godkendelse gemmer notat og tandændringer samlet. Se [vejledning og syntetisk eksempel](docs/status-examination.md).
+`LocalMemo.Tests` er en selvstændig konsolbaseret testpakke og indgår ikke i solutionens testkørsel. Se [testoversigten](docs/local-ai.md#tests) for Python, live-modeltests og godkendelsestest.
+
+Der findes demo-login og en simpel adgangslog, men ingen serverbaseret autentifikation eller autorisation. Legacy-workflowet bruger `Task.Run` uden holdbar jobkø eller automatisk genoptagelse. Se [begrænsningerne](docs/architecture.md#begrænsninger-og-videre-arbejde) for de aktuelle arkitekturmæssige mangler.
